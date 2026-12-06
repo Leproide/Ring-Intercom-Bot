@@ -150,7 +150,7 @@ docker compose -f docker-compose.ghcr.yml pull
 docker compose -f docker-compose.ghcr.yml up -d
 ```
 
-Per gli aggiornamenti successivi usa `pull` e `up -d` con il Compose GHCR. `latest` indica l'ultimo tag numerico pubblicato (ancora beta finché il progetto è pre-1.0); imposta `RINGBOT_IMAGE_TAG=0.3.2` in `.env` per selezionare questa versione precisa. I tag di versione sono consigliati per aggiornamenti controllati; per un deployment immutabile usa il digest dell'immagine. Entrambe le varianti Compose usano gli stessi dati sull'host e non devono girare insieme. Su Docker Desktop mantieni `data` su un filesystem locale fidato con ACL restrittive; su Linux nativo usa `RINGBOT_STATE_PERMISSIONS=posix` come indicato sopra.
+Per gli aggiornamenti successivi usa `pull` e `up -d` con il Compose GHCR. `latest` indica l'ultimo tag numerico pubblicato (ancora beta finché il progetto è pre-1.0); imposta `RINGBOT_IMAGE_TAG=0.3.3` in `.env` per selezionare questa versione precisa. I tag di versione sono consigliati per aggiornamenti controllati; per un deployment immutabile usa il digest dell'immagine. Entrambe le varianti Compose usano gli stessi dati sull'host e non devono girare insieme. Su Docker Desktop mantieni `data` su un filesystem locale fidato con ACL restrittive; su Linux nativo usa `RINGBOT_STATE_PERMISSIONS=posix` come indicato sopra.
 
 Il download anonimo sarà disponibile dopo che il maintainer avrà reso pubblico il package GHCR. Prima di allora serve un account GitHub autorizzato e autenticato al registry. Un errore del registry o delle verifiche di sicurezza può ritardare la pubblicazione: controlla il workflow di release prima di usare l'immagine.
 
@@ -280,16 +280,16 @@ python -m pip install pip-audit
 python -m pip_audit -r requirements.txt
 ```
 
-57 test locali superati per v0.3.2 (flussi Telegram/Ring simulati, SQLite reale ed errori dei permessi Docker Desktop simulati). Controllate sintassi Python e shell. Audit delle vulnerabilità delle dipendenze non completato nell'ambiente di preparazione: eseguilo prima dell'uso in produzione. Ripristino rete reale, apertura fisica, push, Windows e Docker della release non sono stati certificati o collaudati end-to-end. Il solo messaggio di errore di rete non consente di stabilire la causa del guasto originale.
+57 test locali superati per v0.3.3 (flussi Telegram/Ring simulati, SQLite reale ed errori dei permessi Docker Desktop simulati). Controllate sintassi Python e shell. L’audit non filtrato della v0.3.2 ha rilevato vulnerabilità OAuthLib; consulta SECURITY.md per l’eccezione temporanea di release. Immagine aggiornata e audit CI reale non eseguiti nell’ambiente di preparazione. Ripristino rete reale, apertura fisica, push, Windows e Docker della release non sono stati certificati o collaudati end-to-end. Il solo messaggio di errore di rete non consente di stabilire la causa del guasto originale.
 
 Dipendenze dirette vincolate: `ring-doorbell==0.9.14`, `python-telegram-bot==22.6`; dipendenze transitive e dati fuso orario non completamente bloccati a versione. La registrazione push viene ritentata al riavvio, non monitorata continuamente. API Ring non ufficiali e soggette a cambiamenti. Mancano ACL per singolo dispositivo e conferma fisica dell'apertura. Mantieni sempre un'altra modalità di ingresso.
 
 ## CI/CD e release
 
 - `tests.yml`: Windows/Linux, Python 3.11/3.12; import delle dipendenze reali e test unitari.
-- `security.yml`: `pip-audit` e Trivy su push in main, pull request, ogni settimana e manualmente. Trivy blocca vulnerabilità HIGH/CRITICAL dell'immagine per cui esiste una correzione; quelle senza fix e a gravità inferiore non bloccano la release. `pip-audit` verifica le dipendenze Python risolte e blocca gli advisory rilevati.
+- `security.yml`: `pip-audit` e Trivy su push in main, pull request, ogni settimana e manualmente. Trivy blocca vulnerabilità HIGH/CRITICAL dell'immagine per cui esiste una correzione; quelle senza fix e a gravità inferiore non bloccano la release. `pip-audit` verifica le dipendenze Python risolte. Entrambi gli scanner bloccano i risultati secondo la politica descritta, salvo gli advisory OAuthLib esplicitamente accettati in [SECURITY.md](SECURITY.md#temporary-oauthlib-exception--eccezione-temporanea-oauthlib). L’eccezione non corregge le vulnerabilità. La build Docker applica gli aggiornamenti Debian disponibili.
 - `docker-publish.yml`: al push di un tag numerico `vMAJOR.MINOR.PATCH` esegue entrambi i workflow, compila e prova AMD64 e ARM64, scansiona entrambe le immagini effettive e soltanto dopo le pubblica su GHCR. Crea i tag per architettura, versione, minor e `latest`, oltre alla GitHub Release con ZIP dei sorgenti tracciati da Git e checksum SHA-256. Pubblica i tag in ordine crescente, perché `latest` e il tag minor seguono l'ultima pubblicazione riuscita. Non serve un PAT separato: vengono usati i permessi circoscritti di `GITHUB_TOKEN`.
-- Dependabot controlla settimanalmente pip, immagini base Docker e GitHub Actions.
+- Le PR ordinarie di aggiornamento di Dependabot sono disattivate (`open-pull-requests-limit: 0`); possono ancora essere aperte PR di sicurezza, se abilitate nel repository.
 
 Maintainer: pubblica i sorgenti puliti su `main`, verifica i workflow, poi crea e pubblica il nuovo tag di versione. Non creare tag da un'installazione operativa contenente dati. Dopo la prima pubblicazione riuscita, apri Packages nel repository, seleziona l'immagine e imposta la visibilità pubblica nelle impostazioni del package. Se un controllo fallisce, verifica i log, correggi il problema e pubblica una nuova versione anziché disattivare i controlli. La CI non richiede token Ring o Telegram. Vedi [RELEASING.md](RELEASING.md).
 

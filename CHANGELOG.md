@@ -1,5 +1,12 @@
 # Changelog
 
+## v0.3.3 — 2026-12-06
+
+- Apply available Debian package upgrades during Docker builds; request fresh, uncached builds in CI.
+- Temporarily accept the known OAuthLib upstream advisories PYSEC-2026-4114, CVE-2026-118669 and CVE-2026-49272 in the release gates; see SECURITY.md. Other findings still block under the existing policy.
+- Disable ordinary Dependabot update PRs; security updates may still be proposed.
+- No application, data schema or bind-mount changes.
+
 ## v0.3.2 — 2026-12-06
 
 - Add tag-driven multiarch GHCR publishing (AMD64/ARM64), smoke tests, security gates and automatic GitHub source ZIP releases with SHA-256 checksums.
