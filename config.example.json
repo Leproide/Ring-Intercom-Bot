@@ -1,0 +1,9 @@
+{
+  "admin_id": 0,
+  "device_ids": [],
+  "language": "it",
+  "push_notifications": true,
+  "global_cooldown_seconds": 10,
+  "user_cooldown_seconds": 30,
+  "default_device_id": null
+}

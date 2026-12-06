@@ -1,0 +1,24 @@
+[Unit]
+Description=Ring Intercom Telegram Bot
+Wants=network-online.target
+After=network-online.target
+
+[Service]
+Type=simple
+User=ringbot
+Group=ringbot
+WorkingDirectory=/opt/ring-intercom-bot
+Environment=RINGBOT_DATA_DIR=/var/lib/ring-intercom-bot
+ExecStart=/opt/ring-intercom-bot/.venv/bin/python /opt/ring-intercom-bot/ring_bot.py run
+Restart=on-failure
+RestartSec=15
+StateDirectory=ring-intercom-bot
+StateDirectoryMode=0700
+UMask=0077
+NoNewPrivileges=true
+PrivateTmp=true
+ProtectSystem=strict
+ProtectHome=true
+
+[Install]
+WantedBy=multi-user.target

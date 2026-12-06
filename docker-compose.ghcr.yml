@@ -1,0 +1,19 @@
+services:
+  ringbot:
+    image: ghcr.io/leproide/ring-intercom-bot:${RINGBOT_IMAGE_TAG:-latest}
+    container_name: ring-intercom-bot
+    restart: unless-stopped
+    cap_drop:
+      - ALL
+    read_only: true
+    tmpfs:
+      - /tmp:rw,noexec,nosuid,size=32m
+    environment:
+      TZ: Europe/Rome
+      # Docker Desktop may not expose POSIX permission bits on host bind mounts.
+      # Linux: set RINGBOT_STATE_PERMISSIONS=posix to enforce mode 0700.
+      RINGBOT_STATE_PERMISSIONS: ${RINGBOT_STATE_PERMISSIONS:-host-acl}
+    volumes:
+      - ./data:/data
+    security_opt:
+      - no-new-privileges:true

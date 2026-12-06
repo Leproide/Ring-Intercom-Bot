@@ -1,0 +1,5 @@
+# Backwards compatibility: the default Compose file now uses the same bind mount.
+services:
+  ringbot:
+    volumes:
+      - ./data:/data

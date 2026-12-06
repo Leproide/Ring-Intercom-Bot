@@ -1,0 +1,27 @@
+name: Tests
+on:
+  push:
+    branches: ['**']
+  pull_request:
+  workflow_call:
+permissions:
+  contents: read
+jobs:
+  test:
+    strategy:
+      fail-fast: false
+      matrix:
+        os: [ubuntu-latest, windows-latest]
+        python: ['3.11', '3.12']
+    runs-on: ${{ matrix.os }}
+    steps:
+      - uses: actions/checkout@v6
+        with:
+          persist-credentials: false
+      - uses: actions/setup-python@v6
+        with:
+          python-version: ${{ matrix.python }}
+      - run: python -m pip install -r requirements.txt
+      - run: python -c "import ring_bot, ring_client; from telegram.ext import Application; assert hasattr(Application.builder(), 'get_updates_read_timeout')"
+      - run: python -m unittest discover -s tests -v
+      - run: python -m compileall -q ring_bot.py ring_client.py permissions.py
