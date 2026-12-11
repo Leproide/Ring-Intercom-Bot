@@ -1,3 +1,4 @@
-ring-doorbell==0.9.14
+ring-doorbell==0.11.0
+oauthlib>=4.0.1,<5
 python-telegram-bot==22.6
 tzdata>=2024.1

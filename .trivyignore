@@ -1,4 +1,1 @@
-# Temporary accepted upstream OAuthLib 3.x advisories only. See SECURITY.md.
-# Remove when ring-doorbell supports a patched OAuthLib release.
-CVE-2026-118669
-CVE-2026-49272
+# No accepted CVE exceptions in v0.3.4.

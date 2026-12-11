@@ -150,7 +150,7 @@ docker compose -f docker-compose.ghcr.yml pull
 docker compose -f docker-compose.ghcr.yml up -d
 ```
 
-Per gli aggiornamenti successivi usa `pull` e `up -d` con il Compose GHCR. `latest` indica l'ultimo tag numerico pubblicato (ancora beta finché il progetto è pre-1.0); imposta `RINGBOT_IMAGE_TAG=0.3.3` in `.env` per selezionare questa versione precisa. I tag di versione sono consigliati per aggiornamenti controllati; per un deployment immutabile usa il digest dell'immagine. Entrambe le varianti Compose usano gli stessi dati sull'host e non devono girare insieme. Su Docker Desktop mantieni `data` su un filesystem locale fidato con ACL restrittive; su Linux nativo usa `RINGBOT_STATE_PERMISSIONS=posix` come indicato sopra.
+Per gli aggiornamenti successivi usa `pull` e `up -d` con il Compose GHCR. `latest` indica l'ultimo tag numerico pubblicato (ancora beta finché il progetto è pre-1.0); imposta `RINGBOT_IMAGE_TAG=0.3.4` in `.env` per selezionare questa versione precisa. I tag di versione sono consigliati per aggiornamenti controllati; per un deployment immutabile usa il digest dell'immagine. Entrambe le varianti Compose usano gli stessi dati sull'host e non devono girare insieme. Su Docker Desktop mantieni `data` su un filesystem locale fidato con ACL restrittive; su Linux nativo usa `RINGBOT_STATE_PERMISSIONS=posix` come indicato sopra.
 
 Il download anonimo sarà disponibile dopo che il maintainer avrà reso pubblico il package GHCR. Prima di allora serve un account GitHub autorizzato e autenticato al registry. Un errore del registry o delle verifiche di sicurezza può ritardare la pubblicazione: controlla il workflow di release prima di usare l'immagine.
 
@@ -166,7 +166,7 @@ La procedura guidata richiede il token BotFather, ID numerico admin, email e pas
 | `/id` | ID Telegram numerico |
 | `/open`, `apri`, `open`, `🚪`, `🔓`, Apri portone | Apre immediatamente il predefinito, altrimenti seleziona il portone |
 | Altri portoni | Seleziona e apre direttamente un altro dispositivo configurato |
-| `/status`, Stato | Connessione, batteria se fornita, stato iniziale push (non ospiti) |
+| `/status`, Stato | Connessione, batteria se fornita, stato push in tempo reale, ultimo evento e preferenze personali (non ospiti) |
 | `/request`, Richiedi accesso | Invia richiesta all'amministratore |
 | Notifiche ON/OFF | Abilita/disabilita le proprie notifiche (admin e permanenti) |
 | Utenti / Richieste | Admin: dettaglio, approvazione, rifiuto, eliminazione |
@@ -210,7 +210,7 @@ Usa un host attendibile, account protetti e permessi filesystem restrittivi. I t
 | `device_ids` | ID API Ring autorizzati (obbligatori) |
 | `default_device_id` | `null` oppure ID autorizzato; prevale l'impostazione Telegram persistente |
 | `language` | `it` o `en` |
-| `push_notifications` | `true`: tenta notifiche Ring/FCM all'avvio |
+| `push_notifications` | `true`: registra e mantiene la connessione Ring/FCM con riconnessione automatica |
 | `global_cooldown_seconds` | `10` (1–3600) |
 | `user_cooldown_seconds` | `30` (1–3600) |
 
@@ -262,7 +262,7 @@ Non serve più `compose.bind.yml`, mantenuto solo per compatibilità. Non esegui
 | Acknowledgement pulsante fallito | Il bot ritenta una volta; se fallisce ancora non invia l'apertura relativa. Riprova dopo il ripristino della connettività. |
 | Bot non risponde, `Conflict` | Arresta eventuali altre istanze con lo stesso token; verifica webhook o altri poller. |
 | Apertura incerta / timeout | Verifica fisicamente il portone prima di riprovare. Nessun reinvio automatico. |
-| Push OFF / notifiche assenti | Controlla Ring/FCM, `push_notifications` e log. Riavvia per ritentare la registrazione. L'apertura può funzionare indipendentemente. Push ON indica lo stato iniziale, non consegna continua garantita. |
+| Push in RICONNESSIONE / notifiche assenti | Controlla `push_notifications`, preferenze personali, connettività in uscita verso Ring e FCM (anche TCP 5228–5230), e `docker compose logs -f`. I tentativi di registrazione ripartono automaticamente. Se il vecchio cache FCM è inutilizzabile, arresta il bot, rinomina solo `data/ring-push.json` e riavvia per registrarlo nuovamente. Non cancellare `ring-token.json`. Lo stato CONNESSO non garantisce la consegna di ogni evento. |
 | Ring non disponibile | Verifica l'app ufficiale, le credenziali, Internet e la compatibilità. Alcuni impianti richiedono una suonata recente. |
 | Vecchi pulsanti rifiutati | Invia `/start` e usa il nuovo menu. |
 | Docker chiede il setup | Verifica progetto Compose e mount di `/data` con `docker compose config`. Non sovrascrivere o reinizializzare il vecchio stato. |
@@ -280,14 +280,14 @@ python -m pip install pip-audit
 python -m pip_audit -r requirements.txt
 ```
 
-57 test locali superati per v0.3.3 (flussi Telegram/Ring simulati, SQLite reale ed errori dei permessi Docker Desktop simulati). Controllate sintassi Python e shell. L’audit non filtrato della v0.3.2 ha rilevato tre advisory OAuthLib relativi a funzionalità OAuth lato server. Il bot opera esclusivamente come client OAuth: i percorsi server-side interessati non sono utilizzati nell’architettura esaminata. Consulta [SECURITY.md](SECURITY.md#temporary-oauthlib-exception--eccezione-temporanea-oauthlib) per la valutazione di applicabilità e i riferimenti agli advisory. Immagine aggiornata e audit CI reale non eseguiti nell’ambiente di preparazione. Ripristino rete reale, apertura fisica, push, Windows e Docker della release non sono stati certificati o collaudati end-to-end. Il solo messaggio di errore di rete non consente di stabilire la causa del guasto originale.
+69 test locali superati per v0.3.4, inclusi 12 nuovi test di notifica e registrazione simulata. Non sono stati verificati l’installazione delle nuove dipendenze in questo ambiente, la pipeline CI, né la consegna effettiva di una suonata sul dispositivo fisico. La nuova release richiede OAuthLib >=4.0.1 e non applica più le eccezioni storiche; consulta [SECURITY.md](SECURITY.md).
 
-Dipendenze dirette vincolate: `ring-doorbell==0.9.14`, `python-telegram-bot==22.6`; dipendenze transitive e dati fuso orario non completamente bloccati a versione. La registrazione push viene ritentata al riavvio, non monitorata continuamente. API Ring non ufficiali e soggette a cambiamenti. Mancano ACL per singolo dispositivo e conferma fisica dell'apertura. Mantieni sempre un'altra modalità di ingresso.
+Dipendenze dirette vincolate: `ring-doorbell==0.11.0`, `oauthlib>=4.0.1,<5`, `python-telegram-bot==22.6`; dipendenze transitive e dati fuso orario non completamente bloccati a versione. La registrazione push viene ritentata in background con attesa progressiva; la libreria ripristina le connessioni interrotte. La consegna dipende da Ring/FCM. Non è previsto polling dello storico come fallback. API Ring non ufficiali e soggette a cambiamenti. Mancano ACL per singolo dispositivo e conferma fisica dell'apertura. Mantieni sempre un'altra modalità di ingresso.
 
 ## CI/CD e release
 
 - `tests.yml`: Windows/Linux, Python 3.11/3.12; import delle dipendenze reali e test unitari.
-- `security.yml`: `pip-audit` e Trivy su push in main, pull request, ogni settimana e manualmente. Trivy blocca vulnerabilità HIGH/CRITICAL dell'immagine per cui esiste una correzione; quelle senza fix e a gravità inferiore non bloccano la release. `pip-audit` verifica le dipendenze Python risolte. Entrambi gli scanner bloccano i risultati secondo la politica descritta, salvo gli advisory OAuthLib esplicitamente accettati in [SECURITY.md](SECURITY.md#temporary-oauthlib-exception--eccezione-temporanea-oauthlib). Le esclusioni circoscritte sono motivate dall’architettura esclusivamente client, che non utilizza le funzionalità server-side interessate; non correggono la dipendenza installata. La build Docker applica gli aggiornamenti Debian disponibili.
+- `security.yml`: `pip-audit` e Trivy su push in main, pull request, ogni settimana e manualmente. Trivy blocca vulnerabilità HIGH/CRITICAL dell'immagine per cui esiste una correzione; quelle senza fix e a gravità inferiore non bloccano la release. `pip-audit` verifica le dipendenze Python risolte. Entrambi gli scanner bloccano i risultati secondo la politica descritta; le eccezioni OAuthLib della v0.3.3 sono state rimosse. La build Docker applica gli aggiornamenti Debian disponibili.
 - `docker-publish.yml`: al push di un tag numerico `vMAJOR.MINOR.PATCH` esegue entrambi i workflow, compila e prova AMD64 e ARM64, scansiona entrambe le immagini effettive e soltanto dopo le pubblica su GHCR. Crea i tag per architettura, versione, minor e `latest`, oltre alla GitHub Release con ZIP dei sorgenti tracciati da Git e checksum SHA-256. Pubblica i tag in ordine crescente, perché `latest` e il tag minor seguono l'ultima pubblicazione riuscita. Non serve un PAT separato: vengono usati i permessi circoscritti di `GITHUB_TOKEN`.
 - Le PR ordinarie di aggiornamento di Dependabot sono disattivate (`open-pull-requests-limit: 0`); possono ancora essere aperte PR di sicurezza, se abilitate nel repository.
 

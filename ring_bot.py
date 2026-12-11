@@ -3,6 +3,7 @@ import argparse
 import asyncio
 import getpass
 import logging
+import math
 import os
 import secrets
 import sys
@@ -93,7 +94,7 @@ async def setup():
 
 class BotApp:
     def __init__(self,cfg,store,ring):
-        self.cfg=cfg; self.store=store; self.ring=ring; self.open_lock=asyncio.Lock(); self.push=False; self.tasks=set(); self.app=None
+        self.cfg=cfg; self.store=store; self.ring=ring; self.open_lock=asyncio.Lock(); self.tasks=set(); self.app=None; self.push_task=None; self.push_last_event=None; self.push_seen={}; self.stopping=False
     def t(self,it,en): return en if self.cfg['language']=='en' else it
     def private(self,u): return u.effective_chat and u.effective_user and u.effective_chat.type=='private' and u.effective_chat.id==u.effective_user.id
     def button(self,it,en,cb): return B(self.t(it,en),callback_data=cb)
@@ -225,7 +226,15 @@ class BotApp:
                 battery=d.battery_life
                 lines.append(f'{d.name} | {d.connection_status or "?"} | 🔋 {str(battery)+"%" if battery is not None else "?"}')
             else: lines.append(f'{i}: {self.t("Non trovato","Not found")}')
-        if self.store.user(uid)['role']!='guest': lines.append('Push: '+('ON' if self.push else 'OFF'))
+        if self.store.user(uid)['role']!='guest':
+            if not self.cfg.get('push_notifications',True): push_status=self.t('DISABILITATO','DISABLED')
+            elif self.ring.push_connected: push_status=self.t('CONNESSO','CONNECTED')
+            else: push_status=self.t('RICONNESSIONE','RECONNECTING')
+            lines.append('Push: '+push_status)
+            lines.append(self.t('Notifiche personali: ','Personal notifications: ')+('ON' if self.store.user(uid)['notify'] else 'OFF'))
+            if self.push_last_event is not None:
+                lines.append(self.t('Ultimo evento ricevuto: ','Last received event: ')+italian_time(self.push_last_event))
+            else: lines.append(self.t('Nessun evento push ricevuto in questa sessione.','No push event received in this session.'))
         await self.send(uid,'\n'.join(lines))
     async def panel(self,uid,text,markup,q=None):
         if q:
@@ -350,32 +359,93 @@ class BotApp:
                 self.store.set('maintenance',data[-1]); self.store.audit(uid,'maintenance',data[-1]); await self.menu(uid)
         except (ValueError,TypeError): LOG.warning('Invalid callback from %s',uid)
     async def event(self,e):
-        if e.is_update or int(e.doorbot_id) not in self.ring.ids or abs(time.time()-e.now)>90: return
-        kind=str(e.kind).lower(); state=str(e.state).lower()
-        if 'unlock' in kind or state=='unlock':
-            self.store.audit(0,'ring_unlock_event',e.doorbot_id)
-            await self.broadcast(self.t('🔓 Ring segnala un comando di apertura (origine non verificata).','🔓 Ring reports an unlock command (origin unverified).')+' '+str(e.device_name))
-        elif kind=='ding' or 'ding' in kind or state=='ringing':
-            self.store.audit(0,'ring_ding',e.doorbot_id)
-            await self.broadcast('🔔 '+str(e.device_name)+'\n'+self.t('Qualcuno ha suonato.','Someone rang.'),markup=self.kb([self.button('Apri portone','Open door',f'ding:{e.doorbot_id}:{int(time.time())+120}')]))
+        now=time.time()
+        try:
+            device=int(e.doorbot_id)
+            timestamp=float(e.now)
+            event_id=str(e.id)
+            kind=str(e.kind).lower()
+            state=str(e.state).lower()
+        except (AttributeError,ValueError,TypeError,OverflowError):
+            LOG.warning('Ring push ignored: invalid event metadata')
+            return
+        if device not in self.ring.ids: return
+        self.push_last_event=now
+        if not math.isfinite(timestamp) or not -5 <= now-timestamp <= 90:
+            LOG.info('Ring push ignored: stale or invalid event timestamp (device=%s)',device)
+            return
+        if 'unlock' in kind or state=='unlock': category='unlock'
+        elif kind=='ding' or 'ding' in kind or state=='ringing': category='ding'
+        else:
+            LOG.info('Ring push ignored: unsupported event type (device=%s)',device)
+            return
+        self.push_seen={key:expiry for key,expiry in self.push_seen.items() if expiry>now}
+        key=(device,category,event_id,timestamp)
+        if getattr(e,'is_update',False) or key in self.push_seen: return
+        if len(self.push_seen)>=4096: self.push_seen.pop(next(iter(self.push_seen)))
+        self.push_seen[key]=now+180
+        recipients=len(self.store.recipients())
+        LOG.info('Ring push received: %s device=%s recipients=%s',category,device,recipients)
+        # Always use the configured device name, not arbitrary event payload text.
+        name=self.device_name(device)
+        if category=='unlock':
+            self.store.audit(0,'ring_unlock_event',device)
+            await self.broadcast(self.t('🔓 Ring segnala un comando di apertura (origine non verificata).','🔓 Ring reports an unlock command (origin unverified).')+' '+name)
+        else:
+            self.store.audit(0,'ring_ding',device)
+            await self.broadcast('🔔 '+name+'\n'+self.t('Qualcuno ha suonato.','Someone rang.'),markup=self.kb([self.button('Apri portone','Open door',f'ding:{device}:{int(timestamp)+120}')]))
     def schedule_event(self,e):
+        if self.stopping: return
+        if len(self.tasks)>=128:
+            LOG.warning('Ring push queue full; dropping notification')
+            return
         task=asyncio.create_task(self.event(e)); self.tasks.add(task)
         def done(t):
             self.tasks.discard(t)
             if not t.cancelled() and t.exception(): LOG.warning('Push handler failed: %s',type(t.exception()).__name__)
         task.add_done_callback(done)
+    async def supervise_push(self):
+        # 0.11.0 has its own connected receiver watchdog. This loop covers
+        # registration failures BEFORE that watchdog exists and reports state.
+        delay=15
+        previous=None
+        while True:
+            try:
+                if not self.ring.push_started:
+                    LOG.info('Ring push: registering FCM receiver')
+                    if not await self.ring.listen(self.schedule_event):
+                        LOG.warning('Ring push: registration not completed; retry in %ss',delay)
+                        await asyncio.sleep(delay)
+                        delay=min(delay*2,300)
+                        continue
+                connected=self.ring.push_connected
+                if connected!=previous:
+                    LOG.info('Ring push: %s','connected and subscribed' if connected else 'reconnecting')
+                    previous=connected
+                delay=15
+                await asyncio.sleep(15)
+            except asyncio.CancelledError:
+                raise
+            except Exception as e:
+                LOG.warning('Ring push: %s; retry in %ss',error_kind(e),delay)
+                await asyncio.sleep(delay)
+                delay=min(delay*2,300)
     async def start(self,app):
         self.app=app
         await asyncio.wait_for(self.ring.connect(),timeout=45)
         if not self.ring.ids<=self.ring.all_devices().keys(): LOG.warning('Some configured devices not visible; no automatic fallback.')
         if self.cfg.get('push_notifications',True):
-            try: self.push=await self.ring.listen(self.schedule_event)
-            except Exception as e: LOG.warning('Push unavailable: %s',type(e).__name__)
-            if not self.push: LOG.warning('Push disabled for this run; restart to retry.')
-        LOG.info('Bot ready; push=%s',self.push)
+            self.push_task=asyncio.create_task(self.supervise_push())
+            LOG.info('Bot ready; push registration scheduled')
+        else: LOG.info('Bot ready; push disabled by configuration')
     async def stop(self,app):
-        for task in list(self.tasks): task.cancel()
-        if self.tasks: await asyncio.gather(*self.tasks,return_exceptions=True)
+        self.stopping=True
+        if self.push_task is not None:
+            self.push_task.cancel()
+            await asyncio.gather(self.push_task,return_exceptions=True)
+        pending=list(self.tasks)
+        for task in pending: task.cancel()
+        if pending: await asyncio.gather(*pending,return_exceptions=True)
         await self.ring.close()
     async def error(self,u,ctx):
         e=ctx.error

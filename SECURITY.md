@@ -23,11 +23,13 @@ Docker v0.3.1 defaults to a host bind mount. The explicit `host-acl` policy allo
 
 Docker v0.3.1 usa un bind mount. La modalità esplicita `host-acl` permette l'avvio su `/data` se Docker Desktop non può applicare i permessi POSIX; non verifica le ACL Windows, che devono essere protette sull'host. Su Docker Linux imposta `RINGBOT_STATE_PERMISSIONS=posix` per imporre 0700; Linux nativo mantiene il controllo. Restano attivi il controllo di scrittura, il lock e le autorizzazioni.
 
-CI/CD v0.3.3: automated Python advisory scans and Trivy image scans run in GitHub Actions; release publishing is gated on successful tests and scans (fixable HIGH/CRITICAL image findings), subject to the temporary OAuthLib exception below. These checks are not a guarantee of security. Review scan output and protect release tags and maintainer accounts.
+CI/CD v0.3.4: automated Python advisory scans and Trivy image scans run in GitHub Actions; release publishing is gated on successful tests and scans (fixable HIGH/CRITICAL image findings). These checks are not a guarantee of security. Review scan output and protect release tags and maintainer accounts.
 
-CI/CD v0.3.3: GitHub Actions verifica advisory Python e immagini Docker; i test e le scansioni devono riuscire prima della pubblicazione (vulnerabilità immagine HIGH/CRITICAL correggibili), salvo l’eccezione OAuthLib descritta sotto. Non sono una garanzia di sicurezza. Proteggi tag di release e account dei maintainer.
+CI/CD v0.3.4: GitHub Actions verifica advisory Python e immagini Docker; i test e le scansioni devono riuscire prima della pubblicazione (vulnerabilità immagine HIGH/CRITICAL correggibili). Non sono una garanzia di sicurezza. Proteggi tag di release e account dei maintainer.
 
-## Temporary OAuthLib exception / Eccezione temporanea OAuthLib
+## Historical OAuthLib exception / Eccezione storica OAuthLib
+
+**Removed in v0.3.4 / Rimossa nella v0.3.4.** Upstream `ring-doorbell==0.11.0` permits OAuthLib 4.x; the project now requires `oauthlib>=4.0.1,<5` and removes all the former audit exceptions. The following assessment is retained for historical context only. The new dependency resolution and scans must still pass CI. / La nuova dipendenza permette OAuthLib 4.x; i vecchi filtri sono rimossi. La valutazione seguente è conservata soltanto a fini storici. La risoluzione delle dipendenze e le scansioni devono ancora superare la CI.
 
 **Applicability assessment: not affected in the current client-only architecture.**
 
@@ -45,7 +47,7 @@ Ring Intercom Bot is an OAuth client, not an OAuth authorization server. Its Rin
 
 Based on the documented advisory scope and the reviewed authentication path, the vulnerable server-side code is not reachable through the bot's intended execution paths. Package-level scanners correctly identify the installed affected version, but do not establish that the affected functionality is used by this application. The exception is based on that distinction, not simply on local deployment, the absence of inbound ports or the use of 2FA.
 
-The release gate excludes only `PYSEC-2026-4114`, `CVE-2026-118669` and `CVE-2026-49272` in pip-audit and the two HIGH CVEs (`CVE-2026-118669` and `CVE-2026-49272`) in Trivy (`.trivyignore`). All other scanner gates remain unchanged. The dependency itself is not patched by these exclusions. Review the assessment on dependency or authentication architecture changes and remove the exceptions when compatible patched upstream versions become available. To see the unfiltered Python findings, run `python -m pip_audit -r requirements.txt`. Debian fixes are applied via APT during the image build, not ignored.
+The v0.3.3 release gate excluded only `PYSEC-2026-4114`, `CVE-2026-118669` and `CVE-2026-49272` in pip-audit and the two HIGH CVEs (`CVE-2026-118669` and `CVE-2026-49272`) in Trivy (`.trivyignore`). All other scanner gates remain unchanged. The dependency itself is not patched by these exclusions. Review the assessment on dependency or authentication architecture changes and remove the exceptions when compatible patched upstream versions become available. To see the unfiltered Python findings, run `python -m pip_audit -r requirements.txt`. Debian fixes are applied via APT during the image build, not ignored.
 
 ### Motivazione tecnica (Italiano)
 
@@ -55,7 +57,7 @@ Ring Intercom Bot opera come client OAuth, non come server di autorizzazione. L'
 
 Le tre vulnerabilità elencate nella tabella riguardano rispettivamente i controlli dell'identità del client durante l'autorizzazione dei grant, la validazione dei device code e il confronto del verificatore PKCE, tutti lato server. In base agli advisory e al flusso di autenticazione esaminato, il codice vulnerabile non risulta raggiungibile attraverso i percorsi applicativi previsti dal bot. Gli scanner identificano correttamente la versione interessata della dipendenza, ma non stabiliscono se le funzionalità vulnerabili siano utilizzate dal progetto. L'eccezione è motivata da questa distinzione, non semplicemente dall'installazione in locale, dall'assenza di porte in ingresso o dall'uso della 2FA.
 
-L'eccezione, introdotta nella v0.3.3 il 06/12/2026, esclude solo `PYSEC-2026-4114`, `CVE-2026-118669` e `CVE-2026-49272` in pip-audit e le due CVE HIGH (`CVE-2026-118669` e `CVE-2026-49272`) in Trivy (`.trivyignore`). Tutti gli altri controlli restano invariati. Le esclusioni non correggono la dipendenza stessa. La valutazione va riesaminata quando cambiano le dipendenze o l'architettura di autenticazione; le esclusioni verranno rimosse quando sarà disponibile una versione upstream compatibile e corretta. Per visualizzare i risultati Python senza filtri eseguire `python -m pip_audit -r requirements.txt`. Le vulnerabilità Debian vengono affrontate tramite aggiornamenti APT durante la build, non ignorate.
+L'eccezione, introdotta nella v0.3.3 il 06/12/2026, escludeva solo `PYSEC-2026-4114`, `CVE-2026-118669` e `CVE-2026-49272` in pip-audit e le due CVE HIGH (`CVE-2026-118669` e `CVE-2026-49272`) in Trivy (`.trivyignore`). Tutti gli altri controlli restano invariati. Le esclusioni non correggono la dipendenza stessa. La valutazione va riesaminata quando cambiano le dipendenze o l'architettura di autenticazione; le esclusioni verranno rimosse quando sarà disponibile una versione upstream compatibile e corretta. Per visualizzare i risultati Python senza filtri eseguire `python -m pip_audit -r requirements.txt`. Le vulnerabilità Debian vengono affrontate tramite aggiornamenti APT durante la build, non ignorate.
 
 ### References / Riferimenti
 

@@ -1,5 +1,14 @@
 # Changelog
 
+## v0.3.4 — 2026-12-11
+
+- Update Ring dependency to 0.11.0, with upstream fixes to push decoding and listener recovery.
+- Install event callback before startup; retry failed initial FCM registration with bounded backoff without blocking Telegram.
+- Report live push status, personal notification preferences and latest event; log delivery diagnostics without raw credentials or payloads.
+- Deduplicate notifications and reject stale/invalid events; keep opening authorization and notification button expiry checks.
+- Require OAuthLib 4.0.1 or newer in the 4.x series; remove historical pip-audit and Trivy exclusions.
+- Add 12 simulated push tests. Live Ring/FCM and CI validation pending. Existing state and bind mount unchanged.
+
 ## v0.3.3 — 2026-12-06
 
 - Apply available Debian package upgrades during Docker builds; request fresh, uncached builds in CI.

@@ -2,12 +2,14 @@
 import asyncio
 import getpass
 import json
+import logging
 import os
 import tempfile
 from pathlib import Path
 from ring_doorbell import Auth, Ring, Requires2FAError, RingCapability, RingEventListener
 
 AGENT='RingIntercomBot/1.0'
+LOG=logging.getLogger('ringbot')
 def write_secret(path, data):
     path=Path(path); path.parent.mkdir(parents=True,exist_ok=True)
     fd,tmp=tempfile.mkstemp(dir=path.parent)
@@ -45,14 +47,49 @@ class RingClient:
             d=self.all_devices().get(device)
             if not d: raise ValueError('Intercom unavailable')
             return await asyncio.wait_for(d.async_open_door(),timeout=25)
+    @property
+    def push_connected(self):
+        listener=self.listener
+        return bool(listener and listener.connected and listener.subscribed)
+
+    @property
+    def push_started(self):
+        return bool(self.listener and self.listener.started)
+
     async def listen(self,callback):
+        # Never create a second receiver while an old one is active.
+        if self.listener is not None:
+            if self.listener.started:
+                return True
+            await self.stop_listener()
         p=self.data/'ring-push.json'
-        self.listener=RingEventListener(self.ring,read_json(p) if p.exists() else None,lambda c:write_secret(p,c))
-        if not await asyncio.wait_for(self.listener.start(),timeout=40): return False
+        credentials=None
+        if p.exists():
+            try:
+                credentials=read_json(p)
+                if not isinstance(credentials,dict):
+                    raise ValueError('Invalid push cache')
+            except (ValueError,TypeError):
+                LOG.warning('Invalid FCM cache; attempting a fresh registration.')
+                credentials=None
+        self.listener=RingEventListener(self.ring,credentials,lambda c:write_secret(p,c))
+        # Register before start so that the initial delivery cannot be missed.
         self.listener.add_notification_callback(callback)
-        return True
+        try:
+            return await asyncio.wait_for(self.listener.start(timeout=25),timeout=60)
+        except Exception:
+            # Keep the reference until stop completes, so a failed cleanup
+            # cannot create a second receiver on the next attempt.
+            await self.stop_listener()
+            raise
+
+    async def stop_listener(self):
+        if self.listener is not None:
+            await asyncio.wait_for(self.listener.stop(),timeout=20)
+            self.listener=None
+
     async def close(self):
         try:
-            if self.listener: await self.listener.stop()
+            await self.stop_listener()
         finally:
             if self.auth: await self.auth.async_close()
