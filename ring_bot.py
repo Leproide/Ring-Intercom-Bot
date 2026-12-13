@@ -11,7 +11,7 @@ import time
 import tempfile
 from pathlib import Path
 from logging.handlers import RotatingFileHandler
-from telegram import InlineKeyboardButton as B, InlineKeyboardMarkup as K, Update
+from telegram import InlineKeyboardButton as B, InlineKeyboardMarkup as K, ReplyKeyboardMarkup, Update
 from telegram.ext import Application, CallbackQueryHandler, CommandHandler, MessageHandler, filters
 from telegram.error import TelegramError, NetworkError, BadRequest, Conflict, RetryAfter
 from ring_client import RingClient, write_secret, read_json
@@ -138,10 +138,14 @@ class BotApp:
     def device_name(self,device):
         d=self.ring.all_devices().get(device)
         return str(d.name) if d else str(device)
+    def quick_keyboard(self,uid):
+        # Reply keyboards live below the chat input, independently of inline menus.
+        action=self.t('🚪 Apri','🚪 Open') if self.store.user(uid) else self.t('🔑 Richiedi accesso','🔑 Request access')
+        return ReplyKeyboardMarkup([[action],[self.t('🏠 Menu','🏠 Menu')]],resize_keyboard=True,one_time_keyboard=False,is_persistent=True)
     async def menu(self,uid):
         user=self.store.user(uid)
         if not user:
-            await self.send(uid,self.t('🔒 Accesso non autorizzato.','🔒 Access not authorized.'),self.kb([self.button('Richiedi accesso','Request access','request')]))
+            await self.send(uid,self.t('🔒 Accesso non autorizzato.','🔒 Access not authorized.'),self.quick_keyboard(uid))
             return
         rows=[[self.button('🔓 Apri portone','🔓 Open door','doors')],[self.button('📡 Stato','📡 Status','status')]]
         if len(self.ring.ids)>1: rows.append([self.button('🚪 Altri portoni','🚪 Choose door','choose')])
@@ -152,6 +156,7 @@ class BotApp:
         if user['expires']: mode+='\n'+self.t('Scadenza: ','Expires: ')+italian_time(user['expires'])
         default=self.default_device()
         if default is not None: mode+='\n'+self.t('Portone predefinito: ','Default door: ')+self.device_name(default)
+        await self.send(uid,self.t('Apertura rapida disponibile nella tastiera in basso.','Quick opening is available in the keyboard below.'),self.quick_keyboard(uid))
         await self.send(uid,'Ring Intercom Bot\n'+mode,self.kb(*rows))
     def fresh_message(self,message):
         # Telegram supplies a timestamp for messages, but not for callback clicks.
@@ -170,10 +175,16 @@ class BotApp:
         else: await self.menu(uid)
     async def text(self,u,ctx):
         if not self.private(u): return
-        self.remember(u)
-        if u.message.text.strip().lower() in ('apri','open','🚪','🔓'):
-            if self.fresh_message(u.message): await self.doors(u.effective_user.id,event_id=f'm:{u.effective_user.id}:{u.message.message_id}')
-            else: await self.send(u.effective_user.id,self.t('Comando scaduto. Invia /open di nuovo.','Command expired. Send /open again.'))
+        uid=u.effective_user.id
+        name=self.remember(u)
+        text=u.message.text.strip().lower()
+        if text in ('apri','open','🚪','🔓','🚪 apri','🚪 open','🔓 apri portone','🔓 open door'):
+            if self.fresh_message(u.message): await self.doors(uid,event_id=f'm:{uid}:{u.message.message_id}')
+            else: await self.send(uid,self.t('Comando scaduto. Invia /open di nuovo.','Command expired. Send /open again.'))
+        elif text in ('🏠 menu','menu'):
+            await self.menu(uid)
+        elif text in ('🔑 richiedi accesso','🔑 request access','richiedi accesso','request access'):
+            await self.request(uid,name)
     async def request(self,uid,name):
         if self.store.request(uid,name,secrets.token_hex(8)):
             await self.send(uid,self.t('Richiesta inviata.','Request submitted.'))
@@ -211,7 +222,10 @@ class BotApp:
         if result=='accepted':
             msg=self.t('✅ Apertura accettata da Ring.','✅ Opening accepted by Ring.')
         else: msg=self.t('⚠️ Apertura non confermata da Ring. Verifica il portone prima di riprovare.','⚠️ Opening not confirmed. Check the door before retrying.')
-        await self.send(uid,msg)
+        # A one-attempt guest may have just exhausted the authorization.
+        # Replace the keyboard in that case, without changing the audit outcome.
+        if not self.store.user(uid): await self.send(uid,msg,self.quick_keyboard(uid))
+        else: await self.send(uid,msg)
         await self.broadcast(f'{msg}\n{actor or uid} (ID: {uid}) | {self.device_name(device)}',skip=uid)
     async def status(self,uid):
         if not self.store.user(uid): return await self.menu(uid)
@@ -329,7 +343,7 @@ class BotApp:
                 return await self.panel(uid,f'{target_user["name"]} (ID: {target})\n'+self.t('Eliminare questo utente e revocare tutti i suoi accessi?','Remove this user and revoke all access?'),self.kb([self.button('🗑 Elimina','🗑 Remove',f'ux:{target}:{page}'),self.button('Annulla','Cancel',f'up:{page}')]),q)
             if data.startswith('ux:'):
                 _,target,page=data.split(':'); target=int(target)
-                if self.store.revoke(uid,target): await self.send(target,self.t('Accesso revocato.','Access revoked.'))
+                if self.store.revoke(uid,target): await self.send(target,self.t('Accesso revocato.','Access revoked.'),self.quick_keyboard(target))
                 return await self.users(uid,int(page),q)
             if data=='defaults': return await self.defaults(uid,q)
             if data.startswith('def:'):
@@ -347,7 +361,7 @@ class BotApp:
                 _,target,nonce,mode=data.split(':'); target=int(target)
                 if self.store.decide(uid,target,nonce,mode):
                     await self.send(uid,self.t('Decisione registrata.','Decision recorded.'))
-                    await self.send(target,self.t('Richiesta rifiutata.','Request denied.') if mode=='deny' else self.t('Accesso autorizzato. /start','Access authorized. /start'))
+                    await self.send(target,self.t('Richiesta rifiutata.','Request denied.') if mode=='deny' else self.t('Accesso autorizzato.','Access authorized.'),self.quick_keyboard(target))
                 else: await self.send(uid,self.t('Richiesta scaduta o già gestita.','Expired or already processed.'))
             elif data.startswith('r:'): return await self.users(uid,0,q)
             elif data=='audit': return await self.audit_view(uid,0,q)

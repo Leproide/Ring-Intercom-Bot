@@ -25,6 +25,7 @@ No Home Assistant, MQTT, inbound ports or public web server required. Internet a
 
 ## Features
 
+- Persistent Telegram reply keyboard with **🚪 Open** and **🏠 Menu** below the chat input; no need to scroll back to an old message.
 - Immediate opening with one tap; no confirmation dialog. Single intercom selected automatically; configurable global default for multiple devices.
 - Graphical Telegram administration: approve/deny requests, list users, inspect and remove them (removal requires confirmation).
 - Permanent, 24-hour, 7-day and one-attempt guest access (within 24 hours); expiry and quota enforced before dispatch.
@@ -150,7 +151,7 @@ docker compose -f docker-compose.ghcr.yml pull
 docker compose -f docker-compose.ghcr.yml up -d
 ```
 
-For subsequent updates use `pull` and `up -d` with the GHCR Compose file. `latest` refers to the most recently published numeric release tag (still beta while the project is pre-1.0); set `RINGBOT_IMAGE_TAG=0.3.4` in `.env` to select this exact version instead. Versioned tags are recommended for controlled updates; use an image digest for immutable deployment. Both Compose variants use the same host state and must not run concurrently. On Docker Desktop keep `data` on a trusted local filesystem with restrictive host ACLs; on native Linux use `RINGBOT_STATE_PERMISSIONS=posix` as described above.
+For subsequent updates use `pull` and `up -d` with the GHCR Compose file. `latest` refers to the most recently published numeric release tag (still beta while the project is pre-1.0); set `RINGBOT_IMAGE_TAG=0.3.5` in `.env` to select this exact version instead. Versioned tags are recommended for controlled updates; use an image digest for immutable deployment. Both Compose variants use the same host state and must not run concurrently. On Docker Desktop keep `data` on a trusted local filesystem with restrictive host ACLs; on native Linux use `RINGBOT_STATE_PERMISSIONS=posix` as described above.
 
 The image becomes anonymously pullable once the maintainer makes the GHCR package public. Until then, a permitted GitHub account must authenticate to GHCR. A registry or security check failure can delay publication; check the release workflow before using the image.
 
@@ -160,14 +161,18 @@ The wizard asks for the BotFather token, numeric admin ID, Ring email, password 
 
 ## Using the bot
 
+After upgrading, send `/start` once in the private chat to install the persistent reply keyboard. **🚪 Open** sends a fresh text command and opens the only or default intercom immediately, without confirmation. With multiple doors and no default, it displays the door selection. **🏠 Menu** opens the existing inline menu, including administration for the admin. The reply keyboard remains available when messages or notifications arrive (visibility is ultimately controlled by the Telegram client).
+
+Users without access see **🔑 Request access** instead of **🚪 Open**. Approval and revocation update the keyboard; a one-attempt guest receives the request-access keyboard after consuming the attempt. Expired users may still see an old keyboard until they interact with the bot, but every opening is reauthorized at dispatch. The same stale-message, cooldown, replay, quota and maintenance checks apply to the persistent button.
+
 | Command / button | Behavior |
 |---|---|
-| `/start`, `/menu` | Main menu appropriate to your permissions |
+| `/start`, `/menu`, 🏠 Menu | Install/refresh the persistent keyboard and show the main menu appropriate to your permissions |
 | `/id` | Your numeric Telegram ID |
-| `/open`, `apri`, `open`, `🚪`, `🔓`, Open door | Open the default door immediately; otherwise select one |
+| `/open`, `apri`, `open`, `🚪`, `🔓`, 🚪 Open, Open door | Open the default door immediately; otherwise select one |
 | Other doors | Select and immediately open a different configured door |
 | `/status`, Status | Ring connection status, battery if supplied, live push status, last received event and personal notification preference (non-guests) |
-| `/request`, Request access | Ask the administrator for access |
+| `/request`, 🔑 Request access | Ask the administrator for access |
 | Notifications ON/OFF | Toggle your notifications (admin and permanent users) |
 | Users / Requests | Admin: inspect, approve, deny or remove users |
 | Audit | Admin: paginated opening attempts, latest first |
@@ -280,7 +285,7 @@ python -m pip install pip-audit
 python -m pip_audit -r requirements.txt
 ```
 
-69 local tests passed for v0.3.4, including 12 new simulated notification and registration tests. Installation of the new dependencies in the packaging environment, live CI and end-to-end push delivery on physical hardware have not been verified. This release requires OAuthLib >=4.0.1 and removes the historical scanner exceptions; see [SECURITY.md](SECURITY.md).
+81 local tests passed for v0.3.5, including 12 new simulated quick-keyboard tests. Ring unlock and doorbell notifications were confirmed by the maintainer on physical hardware with v0.3.4. The new persistent keyboard has been tested with simulated Telegram updates; live Telegram rendering, dependency installation in the packaging environment and the new release CI have not been verified. This release requires OAuthLib >=4.0.1 and removes the historical scanner exceptions; see [SECURITY.md](SECURITY.md).
 
 Pinned direct dependencies: `ring-doorbell==0.11.0`, `oauthlib>=4.0.1,<5`, `python-telegram-bot==22.6`; transitive dependencies and timezone data are not fully locked. Push registration is retried in the background with backoff; the library recovers disconnected receivers. Delivery depends on Ring/FCM. There is no history-polling fallback. Ring APIs are unofficial and subject to change. The bot has no per-device ACLs or physical opening sensor. Keep a separate means of entry.
 

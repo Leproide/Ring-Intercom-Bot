@@ -10,7 +10,7 @@ git init -b main
 git add .
 git diff --cached --stat
 git status --short
-git commit -m "Initial public release v0.3.4"
+git commit -m "Initial public release v0.3.5"
 gh repo create Leproide/Ring-Intercom-Bot --public --source=. --remote=origin --push --description "Self-hosted Telegram bot for Ring Intercom: access permissions, temporary guests, audit logs and notifications. Windows, Linux and Docker."
 gh repo edit Leproide/Ring-Intercom-Bot --add-topic "ring,ring-intercom,telegram,telegram-bot,python,self-hosted,home-automation,smart-home,access-control,intercom,door-lock,docker,docker-compose,windows,linux,sqlite,iot,security,raspberry-pi"
 gh api --method PUT repos/Leproide/Ring-Intercom-Bot/private-vulnerability-reporting
@@ -19,8 +19,8 @@ gh api --method PUT repos/Leproide/Ring-Intercom-Bot/private-vulnerability-repor
 Check the Tests and Security workflows in Actions (`gh run list --limit 10`). Only when they pass, push the tag:
 
 ```powershell
-git tag -a v0.3.4 -m "Ring Intercom Bot v0.3.4"
-git push origin v0.3.4
+git tag -a v0.3.5 -m "Ring Intercom Bot v0.3.5"
+git push origin v0.3.5
 gh run list --workflow docker-publish.yml --limit 5
 ```
 
@@ -28,14 +28,14 @@ The tag workflow tests, scans, publishes both container architectures and create
 
 Il workflow del tag esegue test e scansioni, pubblica entrambe le architetture e crea la release con ZIP e checksum. Non creare la release manualmente. Il package GHCR può essere inizialmente privato: in Packages > ring-intercom-bot > Package settings rendilo pubblico per permettere il pull anonimo. Non occorrono token personalizzati del registry o credenziali Ring/Telegram. Non committare dati o backup. Pubblica versioni in ordine crescente; ogni pubblicazione riuscita aggiorna i tag minor e `latest`. Verifica i controlli falliti a ogni release. Le eccezioni OAuthLib storiche sono state rimosse nella v0.3.4. Per le release successive aggiorna il changelog, committa e pusha main, controlla Actions e poi pubblica il nuovo tag.
 
-## Existing repository: update to v0.3.4 / Repository già esistente
+## Existing repository: update to v0.3.5 / Repository già esistente
 
 After copying the clean release sources into the existing clone (preserve `.git`), run:
 
 ```powershell
 git add -A
 git diff --cached --stat
-git commit -m "Fix Ring push listener and update OAuthLib"
+git commit -m "Add persistent Telegram quick-open keyboard"
 git push origin main
 ```
 

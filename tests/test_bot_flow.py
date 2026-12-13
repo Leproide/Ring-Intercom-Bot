@@ -13,12 +13,16 @@ class Button:
     def __init__(self,text,callback_data): self.text=text; self.callback_data=callback_data
 class Keyboard:
     def __init__(self,rows): self.inline_keyboard=rows
+class ReplyKeyboard:
+    def __init__(self,rows,**kwargs):
+        self.keyboard=rows
+        self.__dict__.update(kwargs)
 class TelegramError(Exception): pass
 class NetworkError(TelegramError): pass
 class BadRequest(NetworkError): pass
 class Conflict(TelegramError): pass
 class RetryAfter(TelegramError): pass
-telegram=types.ModuleType('telegram'); telegram.InlineKeyboardButton=Button; telegram.InlineKeyboardMarkup=Keyboard; telegram.Update=object
+telegram=types.ModuleType('telegram'); telegram.InlineKeyboardButton=Button; telegram.InlineKeyboardMarkup=Keyboard; telegram.ReplyKeyboardMarkup=ReplyKeyboard; telegram.Update=object
 ext=types.ModuleType('telegram.ext')
 for n in ('Application','CallbackQueryHandler','CommandHandler','MessageHandler','filters'): setattr(ext,n,object())
 error=types.ModuleType('telegram.error'); error.TelegramError=TelegramError; error.NetworkError=NetworkError; error.BadRequest=BadRequest; error.Conflict=Conflict; error.RetryAfter=RetryAfter
@@ -103,6 +107,94 @@ class BotFlowTests(unittest.IsolatedAsyncioTestCase):
         u,q=self.update(1,'doors'); u.message=types.SimpleNamespace(text='/open',message_id=55,date=datetime.now(timezone.utc)-timedelta(minutes=2))
         await self.bot.command(u,None); self.ring.open.assert_not_awaited()
         u.message.date=datetime.now(timezone.utc); await self.bot.command(u,None); self.ring.open.assert_awaited_once_with(7)
+
+    def text_update(self,uid,text,message_id=55,age=0):
+        from datetime import datetime,timezone,timedelta
+        u,_=self.update(uid,'')
+        u.message=types.SimpleNamespace(text=text,message_id=message_id,date=datetime.now(timezone.utc)-timedelta(seconds=age))
+        return u
+
+    async def test_persistent_keyboard_and_inline_menu(self):
+        await self.bot.command(self.text_update(1,'/start'),None)
+        keyboard=self.bot.send.await_args_list[0].args[2]
+        self.assertEqual(keyboard.keyboard,[['🚪 Apri'],['🏠 Menu']])
+        self.assertTrue(keyboard.is_persistent)
+        self.assertTrue(keyboard.resize_keyboard)
+        self.assertFalse(keyboard.one_time_keyboard)
+        self.assertEqual(self.bot.send.await_args_list[1].args[2].inline_keyboard[0][0].callback_data,'doors')
+        self.ring.open.assert_not_awaited()
+
+    async def test_english_keyboard(self):
+        self.bot.cfg['language']='en'
+        self.assertEqual(self.bot.quick_keyboard(1).keyboard,[['🚪 Open'],['🏠 Menu']])
+        await self.bot.text(self.text_update(1,'🚪 Open'),None)
+        self.ring.open.assert_awaited_once_with(7)
+
+    async def test_quick_open_uses_default_and_dedup(self):
+        self.ring.ids={7,8}; self.store.set('default_device_id',8)
+        self.grant()
+        u=self.text_update(2,'🚪 Apri')
+        await self.bot.text(u,None); await self.bot.text(u,None)
+        self.ring.open.assert_awaited_once_with(8)
+
+    async def test_quick_open_without_default_selects(self):
+        self.ring.ids={7,8}
+        await self.bot.text(self.text_update(1,'🚪 Apri'),None)
+        self.ring.open.assert_not_awaited()
+        self.assertEqual(self.bot.send.call_args.args[2].inline_keyboard[0][0].callback_data,'sel:7')
+
+    async def test_unauthorized_or_revoked_keyboard_cannot_open(self):
+        self.grant(); self.store.revoke(1,2)
+        await self.bot.text(self.text_update(2,'🚪 Apri'),None)
+        self.ring.open.assert_not_awaited()
+        self.assertEqual(self.bot.send.call_args.args[2].keyboard,[['🔑 Richiedi accesso'],['🏠 Menu']])
+
+    async def test_stale_quick_open_rejected(self):
+        await self.bot.text(self.text_update(1,'🚪 Apri',age=120),None)
+        self.ring.open.assert_not_awaited()
+        self.assertIn('scaduto',self.bot.send.call_args.args[1])
+
+    async def test_quick_open_maintenance_and_group_rejected(self):
+        self.store.set('maintenance',1)
+        await self.bot.text(self.text_update(1,'🚪 Apri'),None)
+        self.store.set('maintenance',0)
+        u=self.text_update(1,'🚪 Apri',56); u.effective_chat.type='group'
+        await self.bot.text(u,None)
+        self.ring.open.assert_not_awaited()
+
+    async def test_quick_open_rate_limit(self):
+        await self.bot.text(self.text_update(1,'🚪 Apri'),None)
+        await self.bot.text(self.text_update(1,'🚪 Apri',56),None)
+        self.ring.open.assert_awaited_once_with(7)
+        self.assertIn('Attendi',self.bot.send.call_args.args[1])
+
+    async def test_quick_request_then_approval_sets_keyboard(self):
+        await self.bot.text(self.text_update(2,'🔑 Richiedi accesso'),None)
+        r=self.store.pending()[0]
+        u,_=self.update(1,f'a:2:{r["nonce"]}:permanent')
+        await self.bot.callback(u,None)
+        self.assertEqual(self.bot.send.call_args.args[0],2)
+        self.assertEqual(self.bot.send.call_args.args[2].keyboard[0],['🚪 Apri'])
+        self.ring.open.assert_not_awaited()
+
+    async def test_revocation_replaces_keyboard(self):
+        self.grant(); u,_=self.update(1,'ux:2:0')
+        await self.bot.callback(u,None)
+        self.assertEqual(self.bot.send.call_args.args[0],2)
+        self.assertEqual(self.bot.send.call_args.args[2].keyboard[0],['🔑 Richiedi accesso'])
+
+    async def test_one_attempt_replaces_keyboard(self):
+        self.store.request(2,'Guest','n'); self.store.decide(1,2,'n','once')
+        await self.bot.text(self.text_update(2,'🚪 Apri'),None)
+        self.ring.open.assert_awaited_once_with(7)
+        self.assertEqual(self.bot.send.call_args.args[2].keyboard[0],['🔑 Richiedi accesso'])
+        await self.bot.text(self.text_update(2,'🚪 Apri',56),None)
+        self.ring.open.assert_awaited_once_with(7)
+
+    async def test_quick_menu_does_not_open(self):
+        await self.bot.text(self.text_update(1,'🏠 Menu'),None)
+        self.assertEqual(self.bot.send.await_args_list[0].args[2].keyboard[0],['🚪 Apri'])
+        self.ring.open.assert_not_awaited()
 
 class StateDirectoryTests(unittest.TestCase):
     def setUp(self):

@@ -25,6 +25,7 @@ Non richiede Home Assistant, MQTT, porte in ingresso né un server web pubblico.
 
 ## Funzionalità
 
+- Tastiera Telegram persistente con **🚪 Apri** e **🏠 Menu** sotto il campo di scrittura, senza cercare vecchi messaggi.
 - Apertura immediata con un tap, senza conferma. Selezione automatica dell'unico interfono; portone predefinito configurabile per più dispositivi.
 - Gestione grafica da Telegram: approvazione/rifiuto richieste, elenco utenti, dettaglio ed eliminazione con conferma.
 - Accessi permanenti, temporanei di 24 ore o 7 giorni e monouso (un tentativo entro 24 ore); scadenze e quota controllate prima dell'invio.
@@ -150,7 +151,7 @@ docker compose -f docker-compose.ghcr.yml pull
 docker compose -f docker-compose.ghcr.yml up -d
 ```
 
-Per gli aggiornamenti successivi usa `pull` e `up -d` con il Compose GHCR. `latest` indica l'ultimo tag numerico pubblicato (ancora beta finché il progetto è pre-1.0); imposta `RINGBOT_IMAGE_TAG=0.3.4` in `.env` per selezionare questa versione precisa. I tag di versione sono consigliati per aggiornamenti controllati; per un deployment immutabile usa il digest dell'immagine. Entrambe le varianti Compose usano gli stessi dati sull'host e non devono girare insieme. Su Docker Desktop mantieni `data` su un filesystem locale fidato con ACL restrittive; su Linux nativo usa `RINGBOT_STATE_PERMISSIONS=posix` come indicato sopra.
+Per gli aggiornamenti successivi usa `pull` e `up -d` con il Compose GHCR. `latest` indica l'ultimo tag numerico pubblicato (ancora beta finché il progetto è pre-1.0); imposta `RINGBOT_IMAGE_TAG=0.3.5` in `.env` per selezionare questa versione precisa. I tag di versione sono consigliati per aggiornamenti controllati; per un deployment immutabile usa il digest dell'immagine. Entrambe le varianti Compose usano gli stessi dati sull'host e non devono girare insieme. Su Docker Desktop mantieni `data` su un filesystem locale fidato con ACL restrittive; su Linux nativo usa `RINGBOT_STATE_PERMISSIONS=posix` come indicato sopra.
 
 Il download anonimo sarà disponibile dopo che il maintainer avrà reso pubblico il package GHCR. Prima di allora serve un account GitHub autorizzato e autenticato al registry. Un errore del registry o delle verifiche di sicurezza può ritardare la pubblicazione: controlla il workflow di release prima di usare l'immagine.
 
@@ -160,14 +161,18 @@ La procedura guidata richiede il token BotFather, ID numerico admin, email e pas
 
 ## Utilizzo del bot
 
+Dopo l’aggiornamento invia `/start` una volta nella chat privata per installare la tastiera persistente. **🚪 Apri** invia un comando testuale nuovo e apre immediatamente l’interfono unico o predefinito, senza conferma. Con più portoni e nessun predefinito mostra la selezione. **🏠 Menu** richiama il menu inline esistente, con le funzioni amministrative per l’admin. La tastiera rimane disponibile anche quando arrivano messaggi e notifiche (la visibilità effettiva dipende dal client Telegram).
+
+Chi non ha accesso vede **🔑 Richiedi accesso** anziché **🚪 Apri**. Approvazione e revoca aggiornano la tastiera; un ospite monouso riceve la tastiera di richiesta accesso dopo aver consumato il tentativo. Un utente scaduto può ancora vedere la vecchia tastiera fino alla prossima interazione, ma ogni apertura viene autorizzata nuovamente prima dell’invio. Restano attivi i controlli su comandi obsoleti, rate limiting, duplicati, quota e manutenzione.
+
 | Comando / pulsante | Comportamento |
 |---|---|
-| `/start`, `/menu` | Menu in base ai permessi |
+| `/start`, `/menu`, 🏠 Menu | Installa/aggiorna la tastiera persistente e mostra il menu in base ai permessi |
 | `/id` | ID Telegram numerico |
-| `/open`, `apri`, `open`, `🚪`, `🔓`, Apri portone | Apre immediatamente il predefinito, altrimenti seleziona il portone |
+| `/open`, `apri`, `open`, `🚪`, `🔓`, 🚪 Apri, Apri portone | Apre immediatamente il predefinito, altrimenti seleziona il portone |
 | Altri portoni | Seleziona e apre direttamente un altro dispositivo configurato |
 | `/status`, Stato | Connessione, batteria se fornita, stato push in tempo reale, ultimo evento e preferenze personali (non ospiti) |
-| `/request`, Richiedi accesso | Invia richiesta all'amministratore |
+| `/request`, 🔑 Richiedi accesso | Invia richiesta all'amministratore |
 | Notifiche ON/OFF | Abilita/disabilita le proprie notifiche (admin e permanenti) |
 | Utenti / Richieste | Admin: dettaglio, approvazione, rifiuto, eliminazione |
 | Registro | Admin: tentativi di apertura paginati, più recenti per primi |
@@ -280,7 +285,7 @@ python -m pip install pip-audit
 python -m pip_audit -r requirements.txt
 ```
 
-69 test locali superati per v0.3.4, inclusi 12 nuovi test di notifica e registrazione simulata. Non sono stati verificati l’installazione delle nuove dipendenze in questo ambiente, la pipeline CI, né la consegna effettiva di una suonata sul dispositivo fisico. La nuova release richiede OAuthLib >=4.0.1 e non applica più le eccezioni storiche; consulta [SECURITY.md](SECURITY.md).
+81 test locali superati per v0.3.5, inclusi 12 nuovi test simulati della tastiera rapida. Le aperture Ring e le notifiche delle suonate sono state confermate dal maintainer sul dispositivo fisico con la v0.3.4. La nuova tastiera persistente è stata collaudata con update Telegram simulati; non sono stati verificati la visualizzazione sul client Telegram reale, l’installazione delle dipendenze in questo ambiente e la pipeline CI della nuova release. La nuova release richiede OAuthLib >=4.0.1 e non applica più le eccezioni storiche; consulta [SECURITY.md](SECURITY.md).
 
 Dipendenze dirette vincolate: `ring-doorbell==0.11.0`, `oauthlib>=4.0.1,<5`, `python-telegram-bot==22.6`; dipendenze transitive e dati fuso orario non completamente bloccati a versione. La registrazione push viene ritentata in background con attesa progressiva; la libreria ripristina le connessioni interrotte. La consegna dipende da Ring/FCM. Non è previsto polling dello storico come fallback. API Ring non ufficiali e soggette a cambiamenti. Mancano ACL per singolo dispositivo e conferma fisica dell'apertura. Mantieni sempre un'altra modalità di ingresso.
 

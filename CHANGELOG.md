@@ -1,5 +1,13 @@
 # Changelog
 
+## v0.3.5 — 2026-12-13
+
+- Add persistent Telegram reply keyboard for one-tap opening and access to the existing menu, in Italian and English.
+- Show a request-access button instead of opening for unauthorized users; refresh on approval, revocation and one-attempt exhaustion.
+- Route keyboard openings through existing fresh-message, authorization, maintenance, quota, replay and cooldown checks.
+- Add 12 simulated keyboard tests (81 total); no changes to Ring integration, dependencies, Docker bind mount or database schema.
+- Update both READMEs and release instructions.
+
 ## v0.3.4 — 2026-12-11
 
 - Update Ring dependency to 0.11.0, with upstream fixes to push decoding and listener recovery.
